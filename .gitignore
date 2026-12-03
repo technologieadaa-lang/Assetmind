@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.DS_Store
+coverage/
+.test-build/
+anomaly-engine/.env
+anomaly-engine/engine.sqlite
+anomaly-engine/.venv/
+__pycache__/

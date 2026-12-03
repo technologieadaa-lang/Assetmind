@@ -1,0 +1,55 @@
+DEMARRAGE RAPIDE (Windows) - les fichiers .env sont deja configures (cle = abc123)
+
+1) WampServer demarre (icone verte). Dans phpMyAdmin : creer la base "assetmind",
+   puis importer backend\sql\schema.sql (si la base existe deja : importer backend\sql\migration_wazuh.sql).
+
+2) Backend (CMD ou PowerShell) :
+   cd backend
+   npm install
+   npm run dev                       -> http://localhost:4000
+
+3) Frontend (2e fenetre) :
+   cd frontend
+   npm install
+   npm run dev                       -> http://localhost:5173
+
+4) Moteur Python (3e fenetre, Python 3.13 64 bits) :
+   cd anomaly-engine
+   py -3.13 -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   python -m uvicorn app.main:app --port 8000
+
+5) Test de la liaison (PowerShell) :
+   Invoke-RestMethod http://127.0.0.1:4000/api/ingest/status -Headers @{"X-API-Key"="abc123"}
+      -> doit afficher  ok : True
+
+6) Fausse alerte de test (PowerShell) :
+   $b = @{ id="t$(Get-Random)"; timestamp=(Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000+0000"); rule=@{id="63103";level=12;description="Audit log cleared";groups=@("windows")}; agent=@{id="001";name="PC-001";ip="127.0.0.1"}; data=@{win=@{system=@{eventID="1102"}}} } | ConvertTo-Json -Depth 6
+   Invoke-RestMethod http://127.0.0.1:8000/webhook/wazuh -Method Post -Headers @{"X-Webhook-Secret"="test"} -ContentType "application/json" -Body $b
+   Invoke-RestMethod http://127.0.0.1:8000/flush -Method Post -Headers @{"X-Webhook-Secret"="test"}
+   -> ouvrir http://localhost:5173 > Alertes (alerte critique "Journal d'audit Windows effacé")
+   Pour rejouer le test : Ctrl+C sur le moteur, supprimer engine.sqlite, relancer (anti-doublon de 5 min).
+
+IMPORTANT : si tu modifies un .env, redemarre le programme concerne (Ctrl+C puis relancer).
+
+---------------------------------------------------------------
+PANNES REELLES D'UN PC (collecteur) : voir collector\README.md
+   cd collector ; py -3.13 -m venv .venv ; .venv\Scripts\activate ; pip install -r requirements.txt
+   python pc_collector.py                     (moteur deja lance sur le port 8000)
+   python pc_collector.py --simulate disk-smart   (fausse panne de disque, sans rien casser)
+
+---------------------------------------------------------------
+MODE DONNEES REELLES (v7) : backend\.env contient REAL_ONLY=true
+ - plus de simulateur ; au 1er demarrage du backend, les fausses alertes de demonstration sont supprimees (une seule fois) ;
+ - seules les alertes venues du moteur (Wazuh / collecteur) restent. REAL_ONLY=false redonne la demonstration.
+RELIER UN 2e PC : voir collector\README.md (section "Relier un 2e PC").
+
+---------------------------------------------------------------
+NOUVEAUTES v8
+ - Plus aucun faux equipement : les anciens AST-001... sont supprimes une seule fois au 1er demarrage du backend.
+ - Le collecteur envoie CPU, RAM, disque, temperature, latence et les infos "gestionnaire des taches" (dossier collector : pc_collector.py + sysinfo.py).
+ - Il envoie aussi les logiciels installes et l'etat des licences Windows/Office toutes les 30 min (variable INVENTORY_S) -> page "Logiciels et licences".
+ - Un PC detecte recoit un compte automatiquement (Parametres > Comptes automatiques). L'identifiant et le mot de passe temporaire arrivent dans la cloche de l'administrateur.
+ - Pages supprimees : Maintenance a distance, Maintenance preventive, Guide de demonstration. Parametres = vrais parametres.
+ - Un PC sans signal pendant 3 minutes passe "Hors ligne" (backend/.env : OFFLINE_AFTER_S).
